@@ -37,7 +37,7 @@ npm start
 
 ## 技術スタック
 
-- **フレームワーク**: Electron 44(Chromium 152 / Node.js 24)
+- **フレームワーク**: Electron 45（Chromium 156 / Node.js 24）
 - **フロントエンド**: `renderer/`配下の静的HTML/CSS/バニラJS(フレームワーク不使用)。
   IPCは`contextBridge`経由の`window.api`ホストオブジェクト呼び出し。
 - **PDF出力**: `webContents.printToPDF`によるメインプロセス側での直接PDF生成。
