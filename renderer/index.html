@@ -124,7 +124,7 @@
 </head>
 <body>
 
-<h1>YMB 発注くん <span id="appVersion" style="font-size:var(--ymb-fs-label);color:var(--ymb-fg-muted);font-weight:normal;"></span></h1>
+<h1 class="no-print">YMB 発注くん <span id="appVersion" style="font-size:var(--ymb-fs-label);color:var(--ymb-fg-muted);font-weight:normal;"></span></h1>
 
 <div id="updateBanner" class="no-print" style="display:none;background:#fff3cd;border:1px solid #ffe08a;color:#7a5c00;padding:8px 14px;border-radius:6px;margin-bottom:12px;font-size:13px;justify-content:space-between;align-items:center;">
   <span id="updateBannerText"></span>
@@ -273,15 +273,15 @@
         <tbody id="itemsBody"></tbody>
         <tfoot>
           <tr>
-            <td colspan="5" class="label">小　　計　(10％対象)</td>
+            <td class="no-print"></td><td colspan="4" class="label">小　　計　(10％対象)</td>
             <td class="num" id="viewSub2">0</td>
           </tr>
           <tr>
-            <td colspan="5" class="label">消 費 税 等 (10％)</td>
+            <td class="no-print"></td><td colspan="4" class="label">消 費 税 等 (10％)</td>
             <td class="num" id="viewTax">0</td>
           </tr>
           <tr>
-            <td colspan="5" class="label">合　　　計</td>
+            <td class="no-print"></td><td colspan="4" class="label">合　　　計</td>
             <td class="num" id="viewTotal">0</td>
           </tr>
         </tfoot>
