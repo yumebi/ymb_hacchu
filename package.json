@@ -14,7 +14,7 @@
     "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
-    "electron": "^45.3.2",
+    "electron": "^45.4.1",
     "electron-builder": "^26.17.0",
     "png-to-ico": "^3.0.2",
     "sharp": "^0.35.3"
@@ -47,5 +47,10 @@
     },
     "asar": true,
     "publish": null
+  },
+  "overrides": {
+    "tar": "8.0.2",
+    "cross-spawn": "7.1.2",
+    "minimatch": "11.0.8"
   }
 }
