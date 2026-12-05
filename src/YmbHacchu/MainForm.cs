@@ -13,11 +13,19 @@ public sealed class MainForm : Form, IDialogs
 {
     private const string AppTitle = "YMB 発注くん";
     private static readonly Color Accent = Color.FromArgb(0xC3, 0x00, 0x2F);
-    private static readonly Color Muted = Color.FromArgb(0x66, 0x6B, 0x75);
-    private static readonly Color Ink = Color.FromArgb(0x1F, 0x24, 0x30);
-    private static readonly Color Line = Color.FromArgb(0xDD, 0xE0, 0xE6);
-    private static readonly Color Hover = Color.FromArgb(0xEC, 0xEE, 0xF2);
     private static readonly Color AccentHover = Color.FromArgb(0xA3, 0x00, 0x27);
+
+    /// <summary>ダーク表示か。色は、画面を作るときに決める(切り替えは、画面を作り直す)。</summary>
+    private static bool Dark => Application.IsDarkModeEnabled;
+    private static Color Pick(int light, int dark) => Color.FromArgb(Dark ? dark : light);
+    private static Color Muted => Pick(unchecked((int)0xFF666B75), unchecked((int)0xFF9AA0AB));
+    private static Color Ink => Pick(unchecked((int)0xFF1F2430), unchecked((int)0xFFE6E8EC));
+    private static Color Line => Pick(unchecked((int)0xFFDDE0E6), unchecked((int)0xFF454A57));
+    private static Color Hover => Pick(unchecked((int)0xFFECEEF2), unchecked((int)0xFF3A3F4B));
+    private static Color Page => Pick(unchecked((int)0xFFF5F6F8), unchecked((int)0xFF1E2026));   // 画面の背景
+    private static Color Card => Pick(unchecked((int)0xFFFFFFFF), unchecked((int)0xFF2A2E37));   // カード・発注書の面
+    private static Color Band => Pick(unchecked((int)0xFFF0F2F5), unchecked((int)0xFF353A46));   // 表の見出し
+    private static Color Gap => Pick(unchecked((int)0xFFE6E8ED), unchecked((int)0xFF14161A));    // 仕切り
     private static readonly Font Bold = new("Yu Gothic UI", 9.5f, FontStyle.Bold);
 
     private readonly MainViewModel _vm;
@@ -50,12 +58,10 @@ public sealed class MainForm : Form, IDialogs
         ClientSize = new Size(1200, 880);
         MinimumSize = new Size(1040, 600);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? Icon;
-        BackColor = Color.FromArgb(0xF5, 0xF6, 0xF8);
+        BackColor = Page;
         AutoScaleMode = AutoScaleMode.Dpi;
 
-        _dataDir = Environment.GetEnvironmentVariable("YMB_HACCHU_DATA_DIR") is { Length: > 0 } custom
-            ? custom
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "YMB 発注くん");
+        _dataDir = DataDir();
         _vm = new MainViewModel(new DataStore(Path.Combine(_dataDir, "data.json")), this)
         {
             VersionText = "v" + AppVersion(),
@@ -110,6 +116,40 @@ public sealed class MainForm : Form, IDialogs
     // ---- ウインドウの位置・大きさ・最大化(Electron 版と同じ形式のファイル) ----
     private string WindowStateFile => Path.Combine(_dataDir, "window-state.json");
 
+    /// <summary>データを置くフォルダ(環境変数で変えられる。試験用)。</summary>
+    internal static string DataDir() =>
+        Environment.GetEnvironmentVariable("YMB_HACCHU_DATA_DIR") is { Length: > 0 } custom
+            ? custom
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "YMB 発注くん");
+
+    /// <summary>"light" または "dark"。画面を作る前に、Program が読む。</summary>
+    internal static string Theme { get; set; } = "light";
+
+    /// <summary>画面の色を切り替えるために、作り直してほしいか。</summary>
+    internal bool RestartRequested { get; private set; }
+
+    /// <summary>窓の位置と大きさ。作り直しのとき、そのまま引き継ぐ。</summary>
+    internal static void LoadTheme()
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(DataDir(), "window-state.json")));
+            if (doc.RootElement.TryGetProperty("theme", out var t) && t.GetString() == "dark") Theme = "dark";
+        }
+        catch (Exception)
+        {
+            // 初回、または読めない場合は、明るい表示
+        }
+    }
+
+    private void ToggleTheme()
+    {
+        Theme = Dark ? "light" : "dark";
+        SaveWindowState();
+        RestartRequested = true; // 色は、画面を作り直さないと切り替わらない
+        Close();
+    }
+
     private void RestoreWindowState()
     {
         try
@@ -145,7 +185,7 @@ public sealed class MainForm : Form, IDialogs
         try
         {
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-            var json = JsonSerializer.Serialize(new { x = b.X, y = b.Y, width = b.Width, height = b.Height, isMaximized = WindowState == FormWindowState.Maximized, splitter = _split?.SplitterDistance ?? 0 });
+            var json = JsonSerializer.Serialize(new { x = b.X, y = b.Y, width = b.Width, height = b.Height, isMaximized = WindowState == FormWindowState.Maximized, splitter = _split?.SplitterDistance ?? 0, theme = Theme });
             DataStore.AtomicWrite(WindowStateFile, json);
         }
         catch (Exception)
@@ -187,7 +227,7 @@ public sealed class MainForm : Form, IDialogs
         {
             Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 3, 6, 3),
             MinimumSize = new Size(0, 30), Padding = new Padding(8, 0, 8, 0), Cursor = Cursors.Hand,
-            BackColor = Color.White, ForeColor = danger ? Color.FromArgb(0xB3, 0x26, 0x1E) : Ink, UseVisualStyleBackColor = false,
+            BackColor = Card, ForeColor = danger ? Color.FromArgb(0xB3, 0x26, 0x1E) : Ink, UseVisualStyleBackColor = false,
         };
         b.FlatAppearance.BorderColor = Line;
         b.FlatAppearance.BorderSize = 1;
@@ -213,7 +253,7 @@ public sealed class MainForm : Form, IDialogs
         var g = new Panel
         {
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(0, 0, 14, 14),
-            Margin = new Padding(0, 0, 0, 12), BackColor = Color.White, MinimumSize = new Size(372, 0),
+            Margin = new Padding(0, 0, 0, 12), BackColor = Card, MinimumSize = new Size(372, 0),
         };
         var head = new Label { Text = title, AutoSize = true, Font = Bold, ForeColor = Ink, Location = new Point(24, 12) };
         content.Dock = DockStyle.None;
@@ -284,7 +324,7 @@ public sealed class MainForm : Form, IDialogs
         _split = new SplitContainer
         {
             Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 6,
-            BackColor = Color.FromArgb(0xE6, 0xE8, 0xED),
+            BackColor = Gap,
         };
         var left = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12), BackColor = BackColor };
         var right = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12), BackColor = BackColor };
@@ -308,6 +348,9 @@ public sealed class MainForm : Form, IDialogs
         var ver = new Label { AutoSize = true, ForeColor = Muted, Margin = new Padding(8, 12, 0, 0) };
         ver.DataBindings.Add("Text", _vm, nameof(MainViewModel.VersionText));
         head.Controls.Add(ver);
+        var themeBtn = Btn(Dark ? "☀ ライト" : "🌙 ダーク", (_, _) => ToggleTheme());
+        themeBtn.Margin = new Padding(12, 8, 0, 0);
+        head.Controls.Add(themeBtn);
         s.Controls.Add(head);
 
         var actions = new FlowLayoutPanel
@@ -480,7 +523,7 @@ public sealed class MainForm : Form, IDialogs
 
     private void BuildSheet(Panel host)
     {
-        var sheet = new Panel { Width = 760, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.White, Padding = new Padding(32, 28, 32, 28), BorderStyle = BorderStyle.None, Location = new Point(0, host.Padding.Top) };
+        var sheet = new Panel { Width = 760, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Card, Padding = new Padding(32, 28, 32, 28), BorderStyle = BorderStyle.None, Location = new Point(0, host.Padding.Top) };
         sheet.Resize += (_, _) => sheet.Invalidate();
         sheet.Paint += (_, e) =>
         {
@@ -558,7 +601,7 @@ public sealed class MainForm : Form, IDialogs
         _vm.Items.CollectionChanged += (_, _) => RebuildItems();
         col.Controls.Add(_itemsTable);
 
-        var foot = new TableLayoutPanel { Width = 690, MaximumSize = new Size(690, 0), MinimumSize = new Size(690, 0), AutoSize = true, ColumnCount = 3, BackColor = Color.FromArgb(0xF5, 0xF6, 0xF8), Margin = new Padding(0, 4, 0, 0) };
+        var foot = new TableLayoutPanel { Width = 690, MaximumSize = new Size(690, 0), MinimumSize = new Size(690, 0), AutoSize = true, ColumnCount = 3, BackColor = Page, Margin = new Padding(0, 4, 0, 0) };
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 26));
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72));
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22));
@@ -599,7 +642,7 @@ public sealed class MainForm : Form, IDialogs
     private void FitSheet(Panel host)
     {
         if (_sheet is null || _sheetColumn is null || _remarksBox is null) return;
-        var available = host.ClientSize.Width - host.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 4;
+        var available = host.ClientSize.Width - host.Padding.Horizontal - 4; // 縦のスクロールバーは、ClientSize に含まれない
         var inner = Math.Clamp(available - _sheet.Padding.Horizontal - 2, SheetMinInner, SheetMaxInner);
         _sheet.SuspendLayout();
         _sheet.Width = inner + _sheet.Padding.Horizontal + 2;
@@ -614,10 +657,9 @@ public sealed class MainForm : Form, IDialogs
         foreach (var l in _addrLabels) l.MaximumSize = new Size((inner - 24) / 2, 0);
         _sheet.ResumeLayout(true);
 
-        // 右の領域の、真ん中に置く(横にスクロールしているときは、その分もずらす)
-        var scrollbar = host.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
-        var room = host.ClientSize.Width - host.Padding.Horizontal - scrollbar - _sheet.Width;
-        _sheet.Left = host.Padding.Left + Math.Max(0, room / 2) + host.AutoScrollPosition.X;
+        // 右の領域(スクロールバーを除いた部分)の、真ん中に置く。横にスクロールしているときは、その分もずらす
+        var room = host.ClientSize.Width - _sheet.Width;
+        _sheet.Left = Math.Max(host.Padding.Left, room / 2) + host.AutoScrollPosition.X;
     }
 
     private void RebuildItems()
@@ -627,13 +669,13 @@ public sealed class MainForm : Form, IDialogs
         _itemsTable.RowStyles.Clear();
         _itemsTable.RowCount = 0;
 
-        void Head(string text, int c) => _itemsTable.Controls.Add(new Label { Text = text, Font = Bold, ForeColor = Muted, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.FromArgb(0xF0, 0xF2, 0xF5) }, c, 0);
+        void Head(string text, int c) => _itemsTable.Controls.Add(new Label { Text = text, Font = Bold, ForeColor = Muted, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, BackColor = Band }, c, 0);
         Head("", 0); Head("品　　名", 1); Head("数量", 2); Head("単位", 3); Head("単価", 4); Head("金　額", 5);
 
         var row = 1;
         foreach (var it in _vm.Items)
         {
-            var del = new Button { Text = "✕", FlatStyle = FlatStyle.Flat, ForeColor = Muted, BackColor = Color.White, Size = new Size(24, 24), Margin = new Padding(0), Cursor = Cursors.Hand };
+            var del = new Button { Text = "✕", FlatStyle = FlatStyle.Flat, ForeColor = Muted, BackColor = Card, Size = new Size(24, 24), Margin = new Padding(0), Cursor = Cursors.Hand };
             del.FlatAppearance.BorderSize = 0;
             del.FlatAppearance.MouseOverBackColor = Color.FromArgb(0xFB, 0xE4, 0xE4);
             del.MouseEnter += (_, _) => del.ForeColor = Color.FromArgb(0xB3, 0x26, 0x1E);

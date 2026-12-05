@@ -32,6 +32,15 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+
+        // 色(ライト/ダーク)を切り替えると、画面を作り直す。データは、ファイルから読み直す。
+        MainForm.LoadTheme();
+        while (true)
+        {
+            Application.SetColorMode(MainForm.Theme == "dark" ? SystemColorMode.Dark : SystemColorMode.Classic);
+            using var form = new MainForm();
+            Application.Run(form);
+            if (!form.RestartRequested) break;
+        }
     }
 }
