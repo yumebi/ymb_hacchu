@@ -31,6 +31,9 @@ public sealed class MainForm : Form, IDialogs
     private readonly List<Control> _sheetWide = new();
     private readonly List<Label> _addrLabels = new();
     private Panel? _sheet;
+    private SplitContainer? _split;
+    private Panel? _right;
+    private int _savedSplitter;
     private FlowLayoutPanel? _sheetColumn;
     private TextBox? _remarksBox;
     private const int SheetMaxInner = 696;
@@ -59,6 +62,7 @@ public sealed class MainForm : Form, IDialogs
         FormClosing += (_, _) => SaveWindowState();
         Shown += async (_, _) =>
         {
+            SetSplitter(_savedSplitter > 0 ? _savedSplitter : 400);
             _vm.Initialize();
             await CheckUpdateAsync();
 #if DEBUG
@@ -87,6 +91,18 @@ public sealed class MainForm : Form, IDialogs
         };
     }
 
+    /// <summary>仕切りの位置を、許される範囲に収めて設定する。</summary>
+    private void SetSplitter(int distance)
+    {
+        if (_split is null || _right is null) return;
+        // 最小の幅は、画面の幅が決まってからでないと、設定できない
+        _split.Panel1MinSize = 340;
+        _split.Panel2MinSize = 520;
+        var max = _split.Width - _split.Panel2MinSize - _split.SplitterWidth;
+        _split.SplitterDistance = Math.Clamp(distance, _split.Panel1MinSize, Math.Max(_split.Panel1MinSize, max));
+        FitSheet(_right);
+    }
+
     // ---- ウインドウの位置・大きさ・最大化(Electron 版と同じ形式のファイル) ----
     private string WindowStateFile => Path.Combine(_dataDir, "window-state.json");
 
@@ -112,6 +128,7 @@ public sealed class MainForm : Form, IDialogs
             StartPosition = FormStartPosition.Manual;
             Bounds = new Rectangle(x, y, width, height);
             if (r.TryGetProperty("isMaximized", out var m) && m.ValueKind == JsonValueKind.True) WindowState = FormWindowState.Maximized;
+            _savedSplitter = Num("splitter", 0);
         }
         catch (Exception)
         {
@@ -124,7 +141,7 @@ public sealed class MainForm : Form, IDialogs
         try
         {
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-            var json = JsonSerializer.Serialize(new { x = b.X, y = b.Y, width = b.Width, height = b.Height, isMaximized = WindowState == FormWindowState.Maximized });
+            var json = JsonSerializer.Serialize(new { x = b.X, y = b.Y, width = b.Width, height = b.Height, isMaximized = WindowState == FormWindowState.Maximized, splitter = _split?.SplitterDistance ?? 0 });
             DataStore.AtomicWrite(WindowStateFile, json);
         }
         catch (Exception)
@@ -235,13 +252,23 @@ public sealed class MainForm : Form, IDialogs
             }
         };
 
-        var left = new Panel { Dock = DockStyle.Left, Width = 400, AutoScroll = true, Padding = new Padding(12) };
-        var right = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12) };
-        Controls.Add(right);
-        Controls.Add(left);
+        // 左(操作)と右(発注書)の間の仕切り。ドラッグで動かせる。
+        _split = new SplitContainer
+        {
+            Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 7,
+            BackColor = Color.FromArgb(0xD9, 0xDC, 0xE3),
+        };
+        var left = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12), BackColor = BackColor };
+        var right = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12), BackColor = BackColor };
+        _split.Panel1.Controls.Add(left);
+        _split.Panel2.Controls.Add(right);
+        Controls.Add(_split);
         Controls.Add(_banner);
         BuildLeft(left);
         BuildSheet(right);
+        // 仕切りを動かしたら、発注書の幅と位置を、合わせ直す
+        _split.SplitterMoved += (_, _) => FitSheet(right);
+        _right = right;
     }
 
     private void BuildLeft(Panel host)
@@ -255,11 +282,14 @@ public sealed class MainForm : Form, IDialogs
         head.Controls.Add(ver);
         s.Controls.Add(head);
 
-        s.Controls.Add(Btn("新規発注書", (_, _) => _vm.NewOrder()));
-        s.Controls.Add(Btn("履歴に保存", (_, _) => _vm.SaveOrder()));
-        var pdf = Btn("保存してPDF出力", (_, _) => ExportPdf(), primary: true);
-        pdf.Margin = new Padding(0, 3, 0, 10);
-        s.Controls.Add(pdf);
+        var actions = new FlowLayoutPanel
+        {
+            AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Width = 360, Margin = new Padding(0, 0, 0, 10),
+        };
+        actions.Controls.Add(Btn("新規発注書", (_, _) => _vm.NewOrder()));
+        actions.Controls.Add(Btn("履歴に保存", (_, _) => _vm.SaveOrder()));
+        actions.Controls.Add(Btn("保存してPDF出力", (_, _) => ExportPdf(), primary: true));
+        s.Controls.Add(actions);
 
         // 発注元
         var sender = Stack(340);
@@ -527,6 +557,11 @@ public sealed class MainForm : Form, IDialogs
         _remarksBox.Width = inner - 4;
         foreach (var l in _addrLabels) l.MaximumSize = new Size((inner - 24) / 2, 0);
         _sheet.ResumeLayout(true);
+
+        // 右の領域の、真ん中に置く(横にスクロールしているときは、その分もずらす)
+        var scrollbar = host.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
+        var room = host.ClientSize.Width - host.Padding.Horizontal - scrollbar - _sheet.Width;
+        _sheet.Left = host.Padding.Left + Math.Max(0, room / 2) + host.AutoScrollPosition.X;
     }
 
     private void RebuildItems()
