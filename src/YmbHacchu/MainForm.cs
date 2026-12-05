@@ -24,6 +24,15 @@ public sealed class MainForm : Form, IDialogs
     private static Color Hover => Pick(unchecked((int)0xFFECEEF2), unchecked((int)0xFF3A3F4B));
     private static Color Page => Pick(unchecked((int)0xFFF5F6F8), unchecked((int)0xFF1E2026));   // 画面の背景
     private static Color Card => Pick(unchecked((int)0xFFFFFFFF), unchecked((int)0xFF2A2E37));   // カード・発注書の面
+    // ボタン。背景から、はっきり見分けられる色にする
+    private static Color ButtonBg => Pick(unchecked((int)0xFFE3E6EC), unchecked((int)0xFF3E4452));
+    private static Color ButtonBorder => Pick(unchecked((int)0xFFB4BAC6), unchecked((int)0xFF6A7283));
+    private static Color ButtonHover => Pick(unchecked((int)0xFFD2D6DF), unchecked((int)0xFF50586A));
+    // 発注書(紙)の色。ダークでも、白いまま
+    private static readonly Color PaperInk = Color.FromArgb(0x1F, 0x24, 0x30);
+    private static readonly Color PaperMuted = Color.FromArgb(0x66, 0x6B, 0x75);
+    private static readonly Color PaperBand = Color.FromArgb(0xF0, 0xF2, 0xF5);
+    private static readonly Color PaperFoot = Color.FromArgb(0xF5, 0xF6, 0xF8);
     private static Color Band => Pick(unchecked((int)0xFFF0F2F5), unchecked((int)0xFF353A46));   // 表の見出し
     private static Color Gap => Pick(unchecked((int)0xFFE6E8ED), unchecked((int)0xFF14161A));    // 仕切り
     private static readonly Font Bold = new("Yu Gothic UI", 9.5f, FontStyle.Bold);
@@ -227,12 +236,12 @@ public sealed class MainForm : Form, IDialogs
         {
             Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 3, 6, 3),
             MinimumSize = new Size(0, 30), Padding = new Padding(8, 0, 8, 0), Cursor = Cursors.Hand,
-            BackColor = Card, ForeColor = danger ? Color.FromArgb(0xB3, 0x26, 0x1E) : Ink, UseVisualStyleBackColor = false,
+            BackColor = ButtonBg, ForeColor = danger ? (Dark ? Color.FromArgb(0xFF, 0x8A, 0x80) : Color.FromArgb(0xB3, 0x26, 0x1E)) : Ink, UseVisualStyleBackColor = false,
         };
-        b.FlatAppearance.BorderColor = Line;
+        b.FlatAppearance.BorderColor = ButtonBorder;
         b.FlatAppearance.BorderSize = 1;
-        b.FlatAppearance.MouseOverBackColor = Hover;
-        b.FlatAppearance.MouseDownBackColor = Line;
+        b.FlatAppearance.MouseOverBackColor = ButtonHover;
+        b.FlatAppearance.MouseDownBackColor = ButtonBorder;
         if (primary)
         {
             b.BackColor = Accent; b.ForeColor = Color.White; b.Font = Bold; b.FlatAppearance.BorderColor = Accent;
@@ -523,7 +532,7 @@ public sealed class MainForm : Form, IDialogs
 
     private void BuildSheet(Panel host)
     {
-        var sheet = new Panel { Width = 760, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Card, Padding = new Padding(32, 28, 32, 28), BorderStyle = BorderStyle.None, Location = new Point(0, host.Padding.Top) };
+        var sheet = new Panel { Width = 760, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.White, ForeColor = PaperInk, Padding = new Padding(32, 28, 32, 28), BorderStyle = BorderStyle.None, Location = new Point(0, host.Padding.Top) };
         sheet.Resize += (_, _) => sheet.Invalidate();
         sheet.Paint += (_, e) =>
         {
@@ -601,7 +610,7 @@ public sealed class MainForm : Form, IDialogs
         _vm.Items.CollectionChanged += (_, _) => RebuildItems();
         col.Controls.Add(_itemsTable);
 
-        var foot = new TableLayoutPanel { Width = 690, MaximumSize = new Size(690, 0), MinimumSize = new Size(690, 0), AutoSize = true, ColumnCount = 3, BackColor = Page, Margin = new Padding(0, 4, 0, 0) };
+        var foot = new TableLayoutPanel { Width = 690, MaximumSize = new Size(690, 0), MinimumSize = new Size(690, 0), AutoSize = true, ColumnCount = 3, BackColor = PaperFoot, Margin = new Padding(0, 4, 0, 0) };
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 26));
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72));
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22));
@@ -615,7 +624,7 @@ public sealed class MainForm : Form, IDialogs
         FootRow("小　　計　(10％対象)", nameof(MainViewModel.SubtotalText));
         FootRow("消 費 税 等 (10％)", nameof(MainViewModel.TaxText));
         FootRow("合　　　計", nameof(MainViewModel.TotalText));
-        foreach (Control c in foot.Controls) if (c.Font.Bold) c.ForeColor = Ink;
+        foreach (Control c in foot.Controls) if (c.Font.Bold) c.ForeColor = PaperInk;
         col.Controls.Add(foot);
 
         col.Controls.Add(new Label { Text = "備考：", AutoSize = true, Margin = new Padding(0, 12, 0, 2) });
@@ -630,6 +639,7 @@ public sealed class MainForm : Form, IDialogs
         host.AutoScrollMargin = new Size(0, host.Padding.Bottom);
         host.Controls.Add(sheet);
 
+        ForPaper(sheet);
         _sheet = sheet;
         _sheetColumn = col;
         _remarksBox = remarks;
@@ -669,17 +679,17 @@ public sealed class MainForm : Form, IDialogs
         _itemsTable.RowStyles.Clear();
         _itemsTable.RowCount = 0;
 
-        void Head(string text, int c) => _itemsTable.Controls.Add(new Label { Text = text, Font = Bold, ForeColor = Muted, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, BackColor = Band }, c, 0);
+        void Head(string text, int c) => _itemsTable.Controls.Add(new Label { Text = text, Font = Bold, ForeColor = PaperMuted, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, BackColor = PaperBand }, c, 0);
         Head("", 0); Head("品　　名", 1); Head("数量", 2); Head("単位", 3); Head("単価", 4); Head("金　額", 5);
 
         var row = 1;
         foreach (var it in _vm.Items)
         {
-            var del = new Button { Text = "✕", FlatStyle = FlatStyle.Flat, ForeColor = Muted, BackColor = Card, Size = new Size(24, 24), Margin = new Padding(0), Cursor = Cursors.Hand };
+            var del = new Button { Text = "✕", FlatStyle = FlatStyle.Flat, ForeColor = PaperMuted, BackColor = Color.White, Size = new Size(24, 24), Margin = new Padding(0), Cursor = Cursors.Hand };
             del.FlatAppearance.BorderSize = 0;
             del.FlatAppearance.MouseOverBackColor = Color.FromArgb(0xFB, 0xE4, 0xE4);
             del.MouseEnter += (_, _) => del.ForeColor = Color.FromArgb(0xB3, 0x26, 0x1E);
-            del.MouseLeave += (_, _) => del.ForeColor = Muted;
+            del.MouseLeave += (_, _) => del.ForeColor = PaperMuted;
             var captured = it;
             del.Click += (_, _) => _vm.RemoveItem(captured);
             _itemsTable.Controls.Add(del, 0, row);
@@ -690,7 +700,18 @@ public sealed class MainForm : Form, IDialogs
             _itemsTable.Controls.Add(Cell(it, nameof(ItemVM.Amount), HorizontalAlignment.Right), 5, row);
             row++;
         }
+        ForPaper(_itemsTable);
         _itemsTable.ResumeLayout();
+    }
+
+    /// <summary>発注書の中の入力欄を、白地に黒文字にそろえる。</summary>
+    private static void ForPaper(Control root)
+    {
+        foreach (Control c in root.Controls)
+        {
+            if (c is TextBox or DateTimePicker) { c.BackColor = Color.White; c.ForeColor = PaperInk; }
+            ForPaper(c);
+        }
     }
 
     private static TextBox Cell(ItemVM it, string prop, HorizontalAlignment align, bool multiline = false)
@@ -720,8 +741,12 @@ public sealed class MainForm : Form, IDialogs
     }
 
     // ---- 更新確認、PDF、ダイアログ ----
+    private static bool _updateChecked;
+
     private async Task CheckUpdateAsync()
     {
+        if (_updateChecked) return;
+        _updateChecked = true;
         using var http = new HttpClient();
         var release = await UpdateCheck.FetchLatestAsync(MainViewModel.UpdateRepo, http);
         var current = AppVersion();
