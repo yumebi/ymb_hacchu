@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/YmbHacchu.Core/YmbHacchu.Core.csproj" />
+  <Project Path="src/YmbHacchu/YmbHacchu.csproj" />
+  <Project Path="tests/YmbHacchu.Tests/YmbHacchu.Tests.csproj" />
+</Solution>

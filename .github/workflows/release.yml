@@ -17,23 +17,22 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-dotnet@v6
         with:
-          node-version: '22'
+          dotnet-version: '11.0.x'
 
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
+      - name: Build
+        run: dotnet build src/YmbHacchu/YmbHacchu.csproj -c Release
 
-      # データの保存・復元や、ウインドウ位置の補正のテスト。バージョン更新とタグ作成の前に実行する。
       - name: Test
-        run: npm test
+        run: dotnet test tests/YmbHacchu.Tests/YmbHacchu.Tests.csproj -c Release
 
       - name: Compute next version
         id: version
         shell: pwsh
         run: |
-          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
-          $current = [version]$pkg.version
+          $csprojContent = Get-Content src/YmbHacchu/YmbHacchu.csproj -Raw
+          $current = [version]([regex]::Match($csprojContent, '<Version>([^<]+)</Version>').Groups[1].Value)
 
           $tags = git tag --list 'v*' | ForEach-Object {
             try { [version]($_ -replace '^v', '') } catch { $null }
@@ -60,11 +59,14 @@ jobs:
         run: |
           $v = "${{ steps.version.outputs.version }}"
 
-          (Get-Content package.json -Raw) -replace '"version":\s*"[^"]+"', "`"version`": `"$v`"" |
-            Set-Content package.json -NoNewline
-
           (Get-Content version.json -Raw) -replace '"version":\s*"[^"]+"', "`"version`": `"$v`"" |
             Set-Content version.json -NoNewline
+
+          (Get-Content src/YmbHacchu/YmbHacchu.csproj -Raw) -replace '<Version>[^<]+</Version>', "<Version>$v</Version>" |
+            Set-Content src/YmbHacchu/YmbHacchu.csproj -NoNewline
+
+          (Get-Content installer/setup.iss -Raw) -replace '#define MyAppVersion "[^"]+"', "#define MyAppVersion `"$v`"" |
+            Set-Content installer/setup.iss -NoNewline
 
       - name: Commit version bump and tag
         shell: pwsh
@@ -72,14 +74,19 @@ jobs:
           $v = "${{ steps.version.outputs.version }}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add package.json version.json
+          git add version.json src/YmbHacchu/YmbHacchu.csproj installer/setup.iss
           git commit -m "v${v}: バージョン更新 (CI自動)"
           git tag "v$v"
           git push origin HEAD:master
           git push origin "v$v"
 
-      - name: Build installer / portable exe
-        run: npm run dist
+      - name: Publish self-contained win-x64
+        run: dotnet publish src/YmbHacchu/YmbHacchu.csproj -c Release -r win-x64 --self-contained true
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\setup.iss
 
       - name: Create GitHub Release
         shell: pwsh
@@ -87,4 +94,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $v = "${{ steps.version.outputs.version }}"
-          gh release create "v$v" dist/YmbHacchuKun-Setup-*.exe dist/YmbHacchuKun-Portable-*.exe --title "v$v" --generate-notes
+          gh release create "v$v" installer/Output/*.exe --title "v$v" --generate-notes
