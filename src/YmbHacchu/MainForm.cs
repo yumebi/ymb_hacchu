@@ -754,6 +754,7 @@ public sealed class MainForm : Form, IDialogs
         _remarksBox = remarks;
         _sheetWide.AddRange(new Control[] { title, addr, _itemsTable, foot, dateWrap, totalWrap });
         host.SizeChanged += (_, _) => FitSheet(host);
+        sheet.SizeChanged += (_, _) => FitSheet(host);
         FitSheet(host);
     }
 
@@ -779,6 +780,10 @@ public sealed class MainForm : Form, IDialogs
         // 右の領域(スクロールバーを除いた部分)の、真ん中に置く。横にスクロールしているときは、その分もずらす
         var room = host.ClientSize.Width - _sheet.Width;
         _sheet.Left = Math.Max(host.Padding.Left, room / 2) + host.AutoScrollPosition.X;
+        // 上下も、真ん中に置く(発注書が領域より高いときは、上に付けて、スクロールする)
+        var hbar = host.HorizontalScroll.Visible ? SystemInformation.HorizontalScrollBarHeight : 0;
+        var roomY = host.ClientSize.Height - hbar - _sheet.Height;
+        _sheet.Top = Math.Max(host.Padding.Top, roomY / 2) + host.AutoScrollPosition.Y;
     }
 
     private void RebuildItems()
