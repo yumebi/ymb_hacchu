@@ -1,5 +1,5 @@
 #define MyAppName "YMB 発注くん"
-#define MyAppVersion "2.0.5"
+#define MyAppVersion "2.0.6"
 #define MyAppPublisher "yumebi"
 #define MyAppExeName "YmbHacchu.exe"
 #define PublishDir "..\src\YmbHacchu\bin\Release\net11.0-windows\win-x64\publish"
