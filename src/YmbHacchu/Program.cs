@@ -33,14 +33,16 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
 
-        // 色(ライト/ダーク)を切り替えると、画面を作り直す。データは、ファイルから読み直す。
+        // 起動中は、読み込み中の窓を出す(画面ができたら、MainForm が閉じる)。色の切り替えは、画面の中で行う。
         MainForm.LoadTheme();
-        while (true)
+        Splash.Start(MainForm.Theme == "dark");
+        try
         {
-            Application.SetColorMode(MainForm.Theme == "dark" ? SystemColorMode.Dark : SystemColorMode.Classic);
-            using var form = new MainForm();
-            Application.Run(form);
-            if (!form.RestartRequested) break;
+            Application.Run(new MainForm());
+        }
+        finally
+        {
+            Splash.Stop();
         }
     }
 }

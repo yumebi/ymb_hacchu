@@ -15,26 +15,45 @@ public sealed class MainForm : Form, IDialogs
     private static readonly Color Accent = Color.FromArgb(0xC3, 0x00, 0x2F);
     private static readonly Color AccentHover = Color.FromArgb(0xA3, 0x00, 0x27);
 
-    /// <summary>ダーク表示か。色は、画面を作るときに決める(切り替えは、画面を作り直す)。</summary>
-    private static bool Dark => Application.IsDarkModeEnabled;
-    private static Color Pick(int light, int dark) => Color.FromArgb(Dark ? dark : light);
-    private static Color Muted => Pick(unchecked((int)0xFF666B75), unchecked((int)0xFF9AA0AB));
-    private static Color Ink => Pick(unchecked((int)0xFF1F2430), unchecked((int)0xFFE6E8EC));
-    private static Color Line => Pick(unchecked((int)0xFFDDE0E6), unchecked((int)0xFF454A57));
-    private static Color Hover => Pick(unchecked((int)0xFFECEEF2), unchecked((int)0xFF3A3F4B));
-    private static Color Page => Pick(unchecked((int)0xFFF5F6F8), unchecked((int)0xFF1E2026));   // 画面の背景
-    private static Color Card => Pick(unchecked((int)0xFFFFFFFF), unchecked((int)0xFF2A2E37));   // カード・発注書の面
-    // ボタン。背景から、はっきり見分けられる色にする
-    private static Color ButtonBg => Pick(unchecked((int)0xFFE3E6EC), unchecked((int)0xFF3E4452));
-    private static Color ButtonBorder => Pick(unchecked((int)0xFFB4BAC6), unchecked((int)0xFF6A7283));
-    private static Color ButtonHover => Pick(unchecked((int)0xFFD2D6DF), unchecked((int)0xFF50586A));
+    /// <summary>ダーク表示か。切り替えは、画面の部品の色を、その場で付け替える(作り直さない)。</summary>
+    private static bool Dark => Theme == "dark";
+
+    /// <summary>色の役割。表(Pal)の並びと、同じ順にする。</summary>
+    private enum R { Muted, Ink, Line, Hover, Page, Card, Gap, BtnBg, BtnBorder, BtnHover, Danger, Input }
+
+    // (ライト, ダーク)。入力欄(Input)以外は、ライト同士・ダーク同士で、重ならないこと(色の付け替えに使うため)
+    private static readonly (int L, int D)[] Pal =
+    {
+        (0x666B75, 0x9AA0AB), // Muted   薄い文字
+        (0x1F2430, 0xE6E8EC), // Ink     文字
+        (0xDDE0E6, 0x454A57), // Line    線
+        (0xECEEF2, 0x3A3F4B), // Hover
+        (0xF5F6F8, 0x1E2026), // Page    画面の背景
+        (0xFFFFFF, 0x2A2E37), // Card    カード
+        (0xE6E8ED, 0x14161A), // Gap     仕切り
+        (0xE3E6EC, 0x3E4452), // BtnBg   ボタン(背景から、はっきり見分けられる色)
+        (0xB4BAC6, 0x6A7283), // BtnBorder
+        (0xD2D6DF, 0x50586A), // BtnHover
+        (0xB3261E, 0xFF8A80), // Danger  削除など
+        (0xFFFFFF, 0x1B1D23), // Input   入力欄
+    };
+
+    private static Color Col(R r, bool? dark = null) => Color.FromArgb(unchecked((int)0xFF000000) | ((dark ?? Dark) ? Pal[(int)r].D : Pal[(int)r].L));
+    private static Color Muted => Col(R.Muted);
+    private static Color Ink => Col(R.Ink);
+    private static Color Line => Col(R.Line);
+    private static Color Hover => Col(R.Hover);
+    private static Color Page => Col(R.Page);
+    private static Color Card => Col(R.Card);
+    private static Color Gap => Col(R.Gap);
+    private static Color ButtonBg => Col(R.BtnBg);
+    private static Color ButtonBorder => Col(R.BtnBorder);
+    private static Color ButtonHover => Col(R.BtnHover);
     // 発注書(紙)の色。ダークでも、白いまま
     private static readonly Color PaperInk = Color.FromArgb(0x1F, 0x24, 0x30);
     private static readonly Color PaperMuted = Color.FromArgb(0x66, 0x6B, 0x75);
     private static readonly Color PaperBand = Color.FromArgb(0xF0, 0xF2, 0xF5);
     private static readonly Color PaperFoot = Color.FromArgb(0xF5, 0xF6, 0xF8);
-    private static Color Band => Pick(unchecked((int)0xFFF0F2F5), unchecked((int)0xFF353A46));   // 表の見出し
-    private static Color Gap => Pick(unchecked((int)0xFFE6E8ED), unchecked((int)0xFF14161A));    // 仕切り
     private static readonly Font Bold = new("Yu Gothic UI", 9.5f, FontStyle.Bold);
 
     private readonly MainViewModel _vm;
@@ -69,6 +88,7 @@ public sealed class MainForm : Form, IDialogs
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? Icon;
         BackColor = Page;
         AutoScaleMode = AutoScaleMode.Dpi;
+        Opacity = 0; // 組み立て中の途中の姿は見せない(読み込み中の窓を出している)
 
         _dataDir = DataDir();
         _vm = new MainViewModel(new DataStore(Path.Combine(_dataDir, "data.json")), this)
@@ -76,13 +96,21 @@ public sealed class MainForm : Form, IDialogs
             VersionText = "v" + AppVersion(),
         };
 
+        ForeColor = Ink;
         BuildLayout();
+        Recolor(this, new Dictionary<int, Color>()); // 入力欄の色(ダークなら、暗い色)
         RestoreWindowState();
         FormClosing += (_, _) => SaveWindowState();
         Shown += async (_, _) =>
         {
-            SetSplitter(_savedSplitter > 0 ? _savedSplitter : 400);
+            // 画面の組み立てを、まとめて1回で済ませる(部品を足すたびに配置し直すと、遅い)
+            ApplyNativeTheme(this);
+            SuspendAll(this);
             _vm.Initialize();
+            SetSplitter(_savedSplitter > 0 ? _savedSplitter : 400);
+            ResumeAll(this);
+            Opacity = 1;
+            Splash.Stop();
             await CheckUpdateAsync();
 #if DEBUG
             if (Environment.GetEnvironmentVariable("YMB_HACCHU_SCREENSHOT") is { Length: > 0 } shot)
@@ -100,6 +128,13 @@ public sealed class MainForm : Form, IDialogs
                 }
                 if (Environment.GetEnvironmentVariable("YMB_SHOT_SIZE") is { Length: > 0 } size && size.Split('x') is [var sw, var sh])
                     ClientSize = new Size(int.Parse(sw), int.Parse(sh));
+                if (Environment.GetEnvironmentVariable("YMB_SHOT_TOGGLE") == "1")
+                {
+                    // 見た目の確認用: テーマを切り替えて、かかった時間を書き出す
+                    var swt = System.Diagnostics.Stopwatch.StartNew();
+                    ToggleTheme();
+                    File.WriteAllText(shot + ".txt", swt.ElapsedMilliseconds + "ms");
+                }
                 await Task.Delay(800);
                 using var bmp = new Bitmap(Width, Height);
                 DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
@@ -108,6 +143,20 @@ public sealed class MainForm : Form, IDialogs
             }
 #endif
         };
+    }
+
+    /// <summary>入れ子の部品すべての配置を止める。値を入れるたびに、外側まで配置し直すと、遅い。</summary>
+    private static void SuspendAll(Control c)
+    {
+        c.SuspendLayout();
+        foreach (Control child in c.Controls) SuspendAll(child);
+    }
+
+    /// <summary>内側から順に、配置を1回ずつ行う。</summary>
+    private static void ResumeAll(Control c)
+    {
+        foreach (Control child in c.Controls) ResumeAll(child);
+        c.ResumeLayout(true);
     }
 
     /// <summary>仕切りの位置を、許される範囲に収めて設定する。</summary>
@@ -134,9 +183,6 @@ public sealed class MainForm : Form, IDialogs
     /// <summary>"light" または "dark"。画面を作る前に、Program が読む。</summary>
     internal static string Theme { get; set; } = "light";
 
-    /// <summary>画面の色を切り替えるために、作り直してほしいか。</summary>
-    internal bool RestartRequested { get; private set; }
-
     /// <summary>窓の位置と大きさ。作り直しのとき、そのまま引き継ぐ。</summary>
     internal static void LoadTheme()
     {
@@ -151,12 +197,75 @@ public sealed class MainForm : Form, IDialogs
         }
     }
 
+    private Button? _themeBtn;
+
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hWnd, string? subAppName, string? subIdList);
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hWnd, int attr, ref int value, int size);
+
     private void ToggleTheme()
     {
-        Theme = Dark ? "light" : "dark";
+        var from = Dark;
+        Theme = from ? "light" : "dark";
         SaveWindowState();
-        RestartRequested = true; // 色は、画面を作り直さないと切り替わらない
-        Close();
+        ApplyTheme(from);
+    }
+
+    /// <summary>画面の部品の色を、その場で付け替える。発注書(紙)は、白いままなので、触らない。</summary>
+    private void ApplyTheme(bool fromDark)
+    {
+        SuspendLayout();
+        var map = new Dictionary<int, Color>();
+        foreach (var r in Enum.GetValues<R>())
+            if (r != R.Input) map[Col(r, fromDark).ToArgb()] = Col(r);
+        Recolor(this, map);
+        ApplyNativeTheme(this);
+        if (_themeBtn is not null) _themeBtn.Text = Dark ? "☀ ライト" : "🌙 ダーク";
+        ResumeLayout(true);
+        Invalidate(true);
+    }
+
+    private void Recolor(Control c, Dictionary<int, Color> map)
+    {
+        if (ReferenceEquals(c, _sheet)) return;
+        if (c is Button && c.BackColor == Accent) return; // 赤いボタン(白い文字)は、どちらの色でも同じ
+        Color M(Color x) => map.TryGetValue(x.ToArgb(), out var y) ? y : x;
+        if (c is TextBox or ComboBox)
+        {
+            c.BackColor = Col(R.Input);
+            c.ForeColor = Ink;
+        }
+        else
+        {
+            var bg = M(c.BackColor); if (bg != c.BackColor) c.BackColor = bg;
+            var fg = M(c.ForeColor); if (fg != c.ForeColor) c.ForeColor = fg;
+        }
+        if (c is Button { FlatStyle: FlatStyle.Flat } b)
+        {
+            b.FlatAppearance.BorderColor = M(b.FlatAppearance.BorderColor);
+            b.FlatAppearance.MouseOverBackColor = M(b.FlatAppearance.MouseOverBackColor);
+            b.FlatAppearance.MouseDownBackColor = M(b.FlatAppearance.MouseDownBackColor);
+        }
+        foreach (Control child in c.Controls) Recolor(child, map);
+    }
+
+    /// <summary>スクロールバー、入力欄、ドロップダウン、タイトルバーを、ダーク/ライトの見た目にする。</summary>
+    private void ApplyNativeTheme(Control c)
+    {
+        if (ReferenceEquals(c, _sheet)) return;
+        if (c.IsHandleCreated)
+        {
+            if (c is TextBox or ComboBox) SetWindowTheme(c.Handle, Dark ? "DarkMode_CFD" : null, null);
+            else if (c is ScrollableControl { AutoScroll: true }) SetWindowTheme(c.Handle, Dark ? "DarkMode_Explorer" : null, null);
+            if (c is Form f)
+            {
+                var v = Dark ? 1 : 0;
+                _ = DwmSetWindowAttribute(f.Handle, 20, ref v, sizeof(int)); // 20 = タイトルバーをダークにする
+            }
+        }
+        foreach (Control child in c.Controls) ApplyNativeTheme(child);
     }
 
     private void RestoreWindowState()
@@ -236,7 +345,7 @@ public sealed class MainForm : Form, IDialogs
         {
             Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 3, 6, 3),
             MinimumSize = new Size(0, 30), Padding = new Padding(8, 0, 8, 0), Cursor = Cursors.Hand,
-            BackColor = ButtonBg, ForeColor = danger ? (Dark ? Color.FromArgb(0xFF, 0x8A, 0x80) : Color.FromArgb(0xB3, 0x26, 0x1E)) : Ink, UseVisualStyleBackColor = false,
+            BackColor = ButtonBg, ForeColor = danger ? Col(R.Danger) : Ink, UseVisualStyleBackColor = false,
         };
         b.FlatAppearance.BorderColor = ButtonBorder;
         b.FlatAppearance.BorderSize = 1;
@@ -357,9 +466,9 @@ public sealed class MainForm : Form, IDialogs
         var ver = new Label { AutoSize = true, ForeColor = Muted, Margin = new Padding(8, 12, 0, 0) };
         ver.DataBindings.Add("Text", _vm, nameof(MainViewModel.VersionText));
         head.Controls.Add(ver);
-        var themeBtn = Btn(Dark ? "☀ ライト" : "🌙 ダーク", (_, _) => ToggleTheme());
-        themeBtn.Margin = new Padding(12, 8, 0, 0);
-        head.Controls.Add(themeBtn);
+        _themeBtn = Btn(Dark ? "☀ ライト" : "🌙 ダーク", (_, _) => ToggleTheme());
+        _themeBtn.Margin = new Padding(12, 8, 0, 0);
+        head.Controls.Add(_themeBtn);
         s.Controls.Add(head);
 
         var actions = new FlowLayoutPanel
