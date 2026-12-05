@@ -11,7 +11,7 @@
     <ApplicationIcon>Assets/app.ico</ApplicationIcon>
     <AssemblyName>YmbHacchu</AssemblyName>
     <Product>YMB 発注くん</Product>
-    <Version>2.0.9</Version>
+    <Version>2.1.0</Version>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <!-- 事前にコンパイルしておき、起動と、画面の作成を速くする -->
     <PublishReadyToRun>true</PublishReadyToRun>
