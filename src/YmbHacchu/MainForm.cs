@@ -776,9 +776,13 @@ public sealed class MainForm : Form, IDialogs
         foreach (var l in _addrLabels) l.MaximumSize = new Size((inner - 24) / 2, 0);
         _sheet.ResumeLayout(true);
 
-        // 右の領域(スクロールバーを除いた部分)の、真ん中に置く。横にスクロールしているときは、その分もずらす
-        var room = host.ClientSize.Width - _sheet.Width;
-        _sheet.Left = Math.Max(host.Padding.Left, room / 2) + host.AutoScrollPosition.X;
+        // ウインドウ全体の、真ん中に置く。左の操作欄にかかる、または右にはみ出すときは、置ける範囲で、できるだけ真ん中に寄せる。
+        // 横にスクロールしているときは、その分もずらす
+        var paneLeft = _split is null ? 0 : _split.Left + _split.Panel2.Left;
+        var desired = ClientSize.Width / 2 - paneLeft - _sheet.Width / 2;
+        var min = host.Padding.Left;
+        var max = Math.Max(min, host.ClientSize.Width - _sheet.Width - host.Padding.Right);
+        _sheet.Left = Math.Clamp(desired, min, max) + host.AutoScrollPosition.X;
     }
 
     private void RebuildItems()
