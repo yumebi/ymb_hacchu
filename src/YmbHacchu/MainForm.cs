@@ -73,6 +73,7 @@ public sealed class MainForm : Form, IDialogs
     private Panel? _sheet;
     private SplitContainer? _split;
     private Panel? _right;
+    private Panel? _left;
     private int _savedSplitter;
     private FlowLayoutPanel? _sheetColumn;
     private TextBox? _remarksBox;
@@ -145,6 +146,28 @@ public sealed class MainForm : Form, IDialogs
         };
     }
 
+    private readonly HashSet<string> _pending = new();
+
+    /// <summary>
+    /// 一覧の作り直しを、まとめて1回にする。一覧は、「空にしてから1件ずつ足す」ので、1件ごとに作り直すと、
+    /// 左の欄の高さが何度も縮み、スクロールの位置が先頭に戻ってしまう。作り直しの前後で、位置も保つ。
+    /// </summary>
+    private void Defer(string key, Action rebuild, Panel? host)
+    {
+        if (!_pending.Add(key)) return;
+        BeginInvoke(() =>
+        {
+            _pending.Remove(key);
+            var pos = host is null ? Point.Empty : new Point(-host.AutoScrollPosition.X, -host.AutoScrollPosition.Y);
+            rebuild();
+            if (host is not null)
+            {
+                host.PerformLayout();
+                host.AutoScrollPosition = pos;
+            }
+        });
+    }
+
     /// <summary>入れ子の部品すべての配置を止める。値を入れるたびに、外側まで配置し直すと、遅い。</summary>
     private static void SuspendAll(Control c)
     {
@@ -198,6 +221,9 @@ public sealed class MainForm : Form, IDialogs
     }
 
     private Button? _themeBtn;
+
+    /// <summary>前回、PDFを保存したフォルダ(次回は、ここから開く)。</summary>
+    private string? _pdfDir;
 
     [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern int SetWindowTheme(IntPtr hWnd, string? subAppName, string? subIdList);
@@ -291,6 +317,7 @@ public sealed class MainForm : Form, IDialogs
             Bounds = new Rectangle(x, y, width, height);
             if (r.TryGetProperty("isMaximized", out var m) && m.ValueKind == JsonValueKind.True) WindowState = FormWindowState.Maximized;
             _savedSplitter = Num("splitter", 0);
+            if (r.TryGetProperty("pdfDir", out var pd) && pd.ValueKind == JsonValueKind.String) _pdfDir = pd.GetString();
         }
         catch (Exception)
         {
@@ -303,7 +330,7 @@ public sealed class MainForm : Form, IDialogs
         try
         {
             var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-            var json = JsonSerializer.Serialize(new { x = b.X, y = b.Y, width = b.Width, height = b.Height, isMaximized = WindowState == FormWindowState.Maximized, splitter = _split?.SplitterDistance ?? 0, theme = Theme });
+            var json = JsonSerializer.Serialize(new { x = b.X, y = b.Y, width = b.Width, height = b.Height, isMaximized = WindowState == FormWindowState.Maximized, splitter = _split?.SplitterDistance ?? 0, theme = Theme, pdfDir = _pdfDir });
             DataStore.AtomicWrite(WindowStateFile, json);
         }
         catch (Exception)
@@ -444,8 +471,9 @@ public sealed class MainForm : Form, IDialogs
             Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 6,
             BackColor = Gap,
         };
-        var left = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12), BackColor = BackColor };
-        var right = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12), BackColor = BackColor };
+        var left = new ScrollPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12), BackColor = BackColor };
+        var right = new ScrollPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12), BackColor = BackColor };
+        _left = left;
         _split.Panel1.Controls.Add(left);
         _split.Panel2.Controls.Add(right);
         Controls.Add(_split);
@@ -552,7 +580,7 @@ public sealed class MainForm : Form, IDialogs
         sum.Controls.Add(_summaryList);
         _summaryEmpty.Text = "この年の発注はありません"; _summaryEmpty.AutoSize = true; _summaryEmpty.ForeColor = Muted;
         sum.Controls.Add(_summaryEmpty);
-        _vm.SummaryRows.CollectionChanged += (_, _) => RebuildSummary();
+        _vm.SummaryRows.CollectionChanged += (_, _) => Defer("summary", RebuildSummary, _left);
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.SummaryEmpty)) _summaryEmpty.Visible = _vm.SummaryEmpty; };
         s.Controls.Add(Group("月別集計", sum));
 
@@ -562,7 +590,7 @@ public sealed class MainForm : Form, IDialogs
         hist.Controls.Add(_historyEmpty);
         _historyList.FlowDirection = FlowDirection.TopDown; _historyList.WrapContents = false; _historyList.AutoSize = true;
         hist.Controls.Add(_historyList);
-        _vm.History.CollectionChanged += (_, _) => RebuildHistory();
+        _vm.History.CollectionChanged += (_, _) => Defer("history", RebuildHistory, _left);
         s.Controls.Add(Group("発注履歴", hist));
 
         // AutoScroll のパネルは、Padding を、ドッキングしていない部品に使わない。余白は、位置で付ける
@@ -716,7 +744,7 @@ public sealed class MainForm : Form, IDialogs
         _itemsTable.MinimumSize = new Size(690, 0);
         foreach (var w in new float[] { 26, 38, 10, 8, 16, 22 })
             _itemsTable.ColumnStyles.Add(w == 26 ? new ColumnStyle(SizeType.Absolute, 26) : new ColumnStyle(SizeType.Percent, w));
-        _vm.Items.CollectionChanged += (_, _) => RebuildItems();
+        _vm.Items.CollectionChanged += (_, _) => Defer("items", RebuildItems, _right);
         col.Controls.Add(_itemsTable);
 
         var foot = new TableLayoutPanel { Width = 690, MaximumSize = new Size(690, 0), MinimumSize = new Size(690, 0), AutoSize = true, ColumnCount = 3, BackColor = PaperFoot, Margin = new Padding(0, 4, 0, 0) };
@@ -887,7 +915,11 @@ public sealed class MainForm : Form, IDialogs
         if (Environment.GetEnvironmentVariable("YMB_HACCHU_TEST_PDF_PATH") is { Length: > 0 } fixedPath) return fixedPath;
 #endif
         using var dlg = new SaveFileDialog { Title = "PDFとして保存", FileName = suggestedFileName, Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf" };
-        return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
+        if (_pdfDir is { Length: > 0 } && Directory.Exists(_pdfDir)) dlg.InitialDirectory = _pdfDir;
+        if (dlg.ShowDialog(this) != DialogResult.OK) return null;
+        _pdfDir = Path.GetDirectoryName(dlg.FileName);
+        SaveWindowState(); // 選んだフォルダを、すぐ記憶する(次回起動でも使う)
+        return dlg.FileName;
     }
 
     public void ShowRecovery(Recovery r)
@@ -906,4 +938,14 @@ public sealed class MainForm : Form, IDialogs
         };
         MessageBox.Show(this, message + "\n\n" + detail, AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
+}
+
+/// <summary>
+/// ボタンを押したときに、押された部品を見える位置へ、勝手にスクロールしない欄。
+/// (ボタンを押すと、フォーカスが移り、通常の欄は、その部品を表示しようとして、スクロールする。キー操作の移動は、そのまま。)
+/// </summary>
+internal sealed class ScrollPanel : Panel
+{
+    protected override Point ScrollToControl(Control activeControl) =>
+        activeControl is Button ? DisplayRectangle.Location : base.ScrollToControl(activeControl);
 }
