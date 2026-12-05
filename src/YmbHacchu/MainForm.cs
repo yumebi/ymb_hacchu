@@ -14,6 +14,10 @@ public sealed class MainForm : Form, IDialogs
     private const string AppTitle = "YMB 発注くん";
     private static readonly Color Accent = Color.FromArgb(0xC3, 0x00, 0x2F);
     private static readonly Color Muted = Color.FromArgb(0x66, 0x6B, 0x75);
+    private static readonly Color Ink = Color.FromArgb(0x1F, 0x24, 0x30);
+    private static readonly Color Line = Color.FromArgb(0xDD, 0xE0, 0xE6);
+    private static readonly Color Hover = Color.FromArgb(0xEC, 0xEE, 0xF2);
+    private static readonly Color AccentHover = Color.FromArgb(0xA3, 0x00, 0x27);
     private static readonly Font Bold = new("Yu Gothic UI", 9.5f, FontStyle.Bold);
 
     private readonly MainViewModel _vm;
@@ -178,12 +182,22 @@ public sealed class MainForm : Form, IDialogs
 
     private static Button Btn(string text, EventHandler click, bool danger = false, bool primary = false)
     {
-        var b = new Button { Text = text, AutoSize = true, FlatStyle = FlatStyle.System, Margin = new Padding(0, 3, 6, 0), MinimumSize = new Size(0, 26) };
+        // 枠の薄い、平らなボタン。マウスを乗せると、色が変わる
+        var b = new Button
+        {
+            Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 3, 6, 3),
+            MinimumSize = new Size(0, 30), Padding = new Padding(8, 0, 8, 0), Cursor = Cursors.Hand,
+            BackColor = Color.White, ForeColor = danger ? Color.FromArgb(0xB3, 0x26, 0x1E) : Ink, UseVisualStyleBackColor = false,
+        };
+        b.FlatAppearance.BorderColor = Line;
+        b.FlatAppearance.BorderSize = 1;
+        b.FlatAppearance.MouseOverBackColor = Hover;
+        b.FlatAppearance.MouseDownBackColor = Line;
         if (primary)
         {
-            b.FlatStyle = FlatStyle.Flat; b.BackColor = Accent; b.ForeColor = Color.White; b.Font = Bold; b.FlatAppearance.BorderColor = Accent;
+            b.BackColor = Accent; b.ForeColor = Color.White; b.Font = Bold; b.FlatAppearance.BorderColor = Accent;
+            b.FlatAppearance.MouseOverBackColor = AccentHover; b.FlatAppearance.MouseDownBackColor = AccentHover;
         }
-        if (danger) b.ForeColor = Color.FromArgb(0xB3, 0x26, 0x1E);
         b.Click += click;
         return b;
     }
@@ -193,13 +207,27 @@ public sealed class MainForm : Form, IDialogs
         FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Width = width,
     };
 
-    private static GroupBox Group(string title, Control content)
+    /// <summary>白い面(カード)。薄い枠と、見出しの左の赤い線で、区切る。</summary>
+    private static Panel Group(string title, Control content)
     {
-        var g = new GroupBox { Text = title, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 4, 8, 8), Margin = new Padding(0, 0, 0, 10), BackColor = Color.White };
+        var g = new Panel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(0, 0, 14, 14),
+            Margin = new Padding(0, 0, 0, 12), BackColor = Color.White, MinimumSize = new Size(372, 0),
+        };
+        var head = new Label { Text = title, AutoSize = true, Font = Bold, ForeColor = Ink, Location = new Point(24, 12) };
         content.Dock = DockStyle.None;
-        content.Location = new Point(8, 18);
-        g.MinimumSize = new Size(360, 0);
+        content.Location = new Point(14, 40);
+        g.Controls.Add(head);
         g.Controls.Add(content);
+        g.Resize += (_, _) => g.Invalidate();
+        g.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Line);
+            e.Graphics.DrawRectangle(pen, 0, 0, g.Width - 1, g.Height - 1);
+            using var bar = new SolidBrush(Accent);
+            e.Graphics.FillRectangle(bar, 14, 14, 3, 14);
+        };
         return g;
     }
 
@@ -255,8 +283,8 @@ public sealed class MainForm : Form, IDialogs
         // 左(操作)と右(発注書)の間の仕切り。ドラッグで動かせる。
         _split = new SplitContainer
         {
-            Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 7,
-            BackColor = Color.FromArgb(0xD9, 0xDC, 0xE3),
+            Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 6,
+            BackColor = Color.FromArgb(0xE6, 0xE8, 0xED),
         };
         var left = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12), BackColor = BackColor };
         var right = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12), BackColor = BackColor };
@@ -276,7 +304,7 @@ public sealed class MainForm : Form, IDialogs
         var s = Stack(360);
 
         var head = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 0, 0, 8) };
-        head.Controls.Add(new Label { Text = "YMB 発注くん", AutoSize = true, Font = new Font("Yu Gothic UI", 15f, FontStyle.Bold) });
+        head.Controls.Add(new Label { Text = "YMB 発注くん", AutoSize = true, Font = new Font("Yu Gothic UI", 15f, FontStyle.Bold), ForeColor = Ink });
         var ver = new Label { AutoSize = true, ForeColor = Muted, Margin = new Padding(8, 12, 0, 0) };
         ver.DataBindings.Add("Text", _vm, nameof(MainViewModel.VersionText));
         head.Controls.Add(ver);
@@ -363,9 +391,6 @@ public sealed class MainForm : Form, IDialogs
         sum.Controls.Add(_summaryList);
         _summaryEmpty.Text = "この年の発注はありません"; _summaryEmpty.AutoSize = true; _summaryEmpty.ForeColor = Muted;
         sum.Controls.Add(_summaryEmpty);
-        var sumTotal = new Label { AutoSize = true, Font = Bold, Margin = new Padding(0, 6, 0, 0) };
-        sumTotal.DataBindings.Add("Text", _vm, nameof(MainViewModel.SummaryTotalLine));
-        sum.Controls.Add(sumTotal);
         _vm.SummaryRows.CollectionChanged += (_, _) => RebuildSummary();
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.SummaryEmpty)) _summaryEmpty.Visible = _vm.SummaryEmpty; };
         s.Controls.Add(Group("月別集計", sum));
@@ -379,6 +404,9 @@ public sealed class MainForm : Form, IDialogs
         _vm.History.CollectionChanged += (_, _) => RebuildHistory();
         s.Controls.Add(Group("発注履歴", hist));
 
+        // AutoScroll のパネルは、Padding を、ドッキングしていない部品に使わない。余白は、位置で付ける
+        s.Location = new Point(host.Padding.Left, host.Padding.Top);
+        host.AutoScrollMargin = new Size(0, host.Padding.Bottom);
         host.Controls.Add(s);
     }
 
@@ -386,8 +414,24 @@ public sealed class MainForm : Form, IDialogs
     {
         _summaryList.SuspendLayout();
         _summaryList.Controls.Clear();
-        foreach (var r in _vm.SummaryRows)
-            _summaryList.Controls.Add(new Label { AutoSize = true, Text = $"{r.Month}月　{r.Count}件　¥{Calc.Yen(r.Total)}", Margin = new Padding(0, 1, 0, 1) });
+        if (_vm.SummaryRows.Count > 0)
+        {
+            // 月・件数・金額の列を、そろえる(数字は右揃え)。いちばん下に、合計も同じ列で出す
+            var table = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Margin = new Padding(0) };
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 70));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 80));
+            table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
+            void Row(string a, string b, string c, bool bold)
+            {
+                var font = bold ? Bold : Font;
+                table.Controls.Add(new Label { Text = a, AutoSize = true, Font = font, Margin = new Padding(0, 2, 0, 2) });
+                table.Controls.Add(new Label { Text = b, AutoSize = true, Font = font, Anchor = AnchorStyles.Right, Margin = new Padding(0, 2, 0, 2) });
+                table.Controls.Add(new Label { Text = c, AutoSize = true, Font = font, Anchor = AnchorStyles.Right, Margin = new Padding(0, 2, 0, 2) });
+            }
+            foreach (var r in _vm.SummaryRows) Row($"{r.Month}月", $"{r.Count}件", $"¥{Calc.Yen(r.Total)}", false);
+            Row("合計", $"{_vm.SummaryRows.Sum(r => r.Count)}件", $"¥{Calc.Yen(_vm.SummaryRows.Sum(r => r.Total))}", true);
+            _summaryList.Controls.Add(table);
+        }
         _summaryList.ResumeLayout();
     }
 
@@ -398,19 +442,20 @@ public sealed class MainForm : Form, IDialogs
         _historyList.Controls.Clear();
         foreach (var h in _vm.History)
         {
-            var row = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, Width = 330, Margin = new Padding(0, 0, 0, 6) };
+            // 文字の下に、ボタンを横に並べる(横に並べて置くと、幅が足りず、右が切れる)
+            var row = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Width = 330, Margin = new Padding(0, 0, 0, 8) };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var info = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
             info.Controls.Add(new Label { Text = h.Line1, AutoSize = true, ForeColor = Muted, Font = new Font("Yu Gothic UI", 8.5f) });
             info.Controls.Add(new Label { Text = h.Line2, AutoSize = true, MaximumSize = new Size(220, 0) });
             info.Controls.Add(new Label { Text = h.Amount, AutoSize = true, Font = Bold });
-            var btns = new FlowLayoutPanel { AutoSize = true };
+            // 「開く」「削除」は、横に並べる(縦に並べると、行の高さに収まらず、切れる)
+            var btns = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Anchor = AnchorStyles.Left };
             var id = h.Id;
             btns.Controls.Add(Btn("開く", (_, _) => _vm.OpenOrder(id)));
             btns.Controls.Add(Btn("削除", (_, _) => _vm.DeleteOrder(id), danger: true));
             row.Controls.Add(info, 0, 0);
-            row.Controls.Add(btns, 1, 0);
+            row.Controls.Add(btns, 0, 1);
             _historyList.Controls.Add(row);
         }
         _historyList.ResumeLayout();
@@ -435,7 +480,15 @@ public sealed class MainForm : Form, IDialogs
 
     private void BuildSheet(Panel host)
     {
-        var sheet = new Panel { Width = 760, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.White, Padding = new Padding(32, 28, 32, 28), BorderStyle = BorderStyle.FixedSingle, Location = new Point(0, 0) };
+        var sheet = new Panel { Width = 760, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Color.White, Padding = new Padding(32, 28, 32, 28), BorderStyle = BorderStyle.None, Location = new Point(0, host.Padding.Top) };
+        sheet.Resize += (_, _) => sheet.Invalidate();
+        sheet.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Line);
+            e.Graphics.DrawRectangle(pen, 0, 0, sheet.Width - 1, sheet.Height - 1);
+            using var top = new SolidBrush(Accent);
+            e.Graphics.FillRectangle(top, 0, 0, sheet.Width, 3);
+        };
         var col = Stack(690);
 
         var title = new TableLayoutPanel { Width = 690, Height = 44, ColumnCount = 2, AutoSize = false };
@@ -505,7 +558,7 @@ public sealed class MainForm : Form, IDialogs
         _vm.Items.CollectionChanged += (_, _) => RebuildItems();
         col.Controls.Add(_itemsTable);
 
-        var foot = new TableLayoutPanel { Width = 690, MaximumSize = new Size(690, 0), MinimumSize = new Size(690, 0), AutoSize = true, ColumnCount = 3, BackColor = Color.FromArgb(0xF7, 0xF7, 0xF7), Margin = new Padding(0, 4, 0, 0) };
+        var foot = new TableLayoutPanel { Width = 690, MaximumSize = new Size(690, 0), MinimumSize = new Size(690, 0), AutoSize = true, ColumnCount = 3, BackColor = Color.FromArgb(0xF5, 0xF6, 0xF8), Margin = new Padding(0, 4, 0, 0) };
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 26));
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 72));
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 22));
@@ -519,6 +572,7 @@ public sealed class MainForm : Form, IDialogs
         FootRow("小　　計　(10％対象)", nameof(MainViewModel.SubtotalText));
         FootRow("消 費 税 等 (10％)", nameof(MainViewModel.TaxText));
         FootRow("合　　　計", nameof(MainViewModel.TotalText));
+        foreach (Control c in foot.Controls) if (c.Font.Bold) c.ForeColor = Ink;
         col.Controls.Add(foot);
 
         col.Controls.Add(new Label { Text = "備考：", AutoSize = true, Margin = new Padding(0, 12, 0, 2) });
@@ -528,7 +582,9 @@ public sealed class MainForm : Form, IDialogs
         rb.Parse += (_, e) => e.Value = ToLf((string?)e.Value);
         col.Controls.Add(remarks);
 
+        col.Location = new Point(sheet.Padding.Left, sheet.Padding.Top); // Padding は、位置を決めない部品には、効かない
         sheet.Controls.Add(col);
+        host.AutoScrollMargin = new Size(0, host.Padding.Bottom);
         host.Controls.Add(sheet);
 
         _sheet = sheet;
@@ -571,14 +627,17 @@ public sealed class MainForm : Form, IDialogs
         _itemsTable.RowStyles.Clear();
         _itemsTable.RowCount = 0;
 
-        void Head(string text, int c) => _itemsTable.Controls.Add(new Label { Text = text, Font = Bold, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.FromArgb(0xEE, 0xEE, 0xEE) }, c, 0);
+        void Head(string text, int c) => _itemsTable.Controls.Add(new Label { Text = text, Font = Bold, ForeColor = Muted, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.FromArgb(0xF0, 0xF2, 0xF5) }, c, 0);
         Head("", 0); Head("品　　名", 1); Head("数量", 2); Head("単位", 3); Head("単価", 4); Head("金　額", 5);
 
         var row = 1;
         foreach (var it in _vm.Items)
         {
-            var del = new Button { Text = "✕", FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(0xC0, 0x39, 0x2B), Size = new Size(24, 24), Margin = new Padding(0) };
+            var del = new Button { Text = "✕", FlatStyle = FlatStyle.Flat, ForeColor = Muted, BackColor = Color.White, Size = new Size(24, 24), Margin = new Padding(0), Cursor = Cursors.Hand };
             del.FlatAppearance.BorderSize = 0;
+            del.FlatAppearance.MouseOverBackColor = Color.FromArgb(0xFB, 0xE4, 0xE4);
+            del.MouseEnter += (_, _) => del.ForeColor = Color.FromArgb(0xB3, 0x26, 0x1E);
+            del.MouseLeave += (_, _) => del.ForeColor = Muted;
             var captured = it;
             del.Click += (_, _) => _vm.RemoveItem(captured);
             _itemsTable.Controls.Add(del, 0, row);
@@ -594,7 +653,8 @@ public sealed class MainForm : Form, IDialogs
 
     private static TextBox Cell(ItemVM it, string prop, HorizontalAlignment align, bool multiline = false)
     {
-        var t = new TextBox { Dock = DockStyle.Fill, TextAlign = align, Multiline = multiline, AcceptsReturn = multiline, WordWrap = true, Margin = new Padding(0) };
+        // 1行の欄も、複数行用の入力欄にして、行の高さいっぱいに伸ばす(1行用のままだと、高さが揃わない)
+        var t = new TextBox { Dock = DockStyle.Fill, TextAlign = align, Multiline = true, AcceptsReturn = multiline, WordWrap = multiline, ScrollBars = ScrollBars.None, MinimumSize = new Size(0, 26), Margin = new Padding(0) };
         var binding = t.DataBindings.Add("Text", it, prop, false, DataSourceUpdateMode.OnPropertyChanged);
         if (multiline)
         {
